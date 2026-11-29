@@ -180,6 +180,7 @@ impl Replay {
     }
     /// Apply the caller's explicit QGDXC-SEC-0005 retention choice to replay.
     fn new_with_retention(call: String, profile: Profile, retain: bool) -> Result<Self, String> {
+        // QGDXC-TUI-0057: replay uses the recorded connection boundaries.
         let mut config = Config::new("example.invalid".into(), 7300, call, profile);
         config.retain_third_party_data = retain;
         Ok(Self {
@@ -944,6 +945,36 @@ mod tests {
             b"Q1ABC de RELAY 1-Nov-2026 18:32Z >",
         );
         assert_eq!(replay.engine.state, State::Ready);
+    }
+    #[test]
+    fn replay_has_no_silence_timer_across_long_recorded_gap() {
+        // QGDXC-TUI-0057
+        let mut recording = configured("rbn");
+        recording.open(0.0).unwrap();
+        recording.wire(0.0, "in", b"login:").unwrap();
+        recording.wire(0.0, "out", b"Q1ABC\r\n").unwrap();
+        recording
+            .wire(1.0, "in", b"Q1ABC de RELAY 1-Nov-2026 18:32Z >")
+            .unwrap();
+        recording
+            .wire(1_000.0, "in", b"DX de Q9XYZ-#: 14025 Q2ABC CW 1832Z\n")
+            .unwrap();
+        recording.close(1_001.0, "cancelled").unwrap();
+        let mut stream =
+            ReplayStream::new(std::io::Cursor::new(recording.into_inner()), false).unwrap();
+        let mut ready = false;
+        let mut spot = false;
+        while let Some((_, _, events)) = stream.next_record().unwrap() {
+            if stream.replay.engine.state == State::Ready {
+                ready = true;
+                assert_eq!(stream.replay.engine.deadline(Timer::Silence), None);
+            }
+            for event in events {
+                assert_ne!(event.get("reason"), Some("silence_timeout"));
+                spot |= event.get("call") == Some("Q2ABC");
+            }
+        }
+        assert!(ready && spot);
     }
     #[test]
     fn replay_boundaries_own_attempts_and_delayed_termination() {

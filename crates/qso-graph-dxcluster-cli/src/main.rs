@@ -208,37 +208,32 @@ impl Drop for Connector {
 enum Delivery {
     Closed,
     Text(Output),
-    Tui(mpsc::SyncSender<tui::sources::Envelope>),
+    Tui(mpsc::SyncSender<tui::sources::Envelope>, Instant),
 }
 impl Delivery {
     fn flush(&mut self) -> Result<(), String> {
         match self {
             Self::Text(o) => o.flush(),
-            Self::Tui(_) | Self::Closed => Ok(()),
+            Self::Tui(..) | Self::Closed => Ok(()),
         }
     }
     fn backpressured(&self) -> bool {
         match self {
             Self::Text(o) => o.backpressured(),
-            Self::Tui(_) | Self::Closed => false,
+            Self::Tui(..) | Self::Closed => false,
         }
     }
     fn enqueue(&mut self, event: Event, json: bool, retain: bool) -> Result<(), String> {
         match self {
             Self::Closed => Ok(()),
             Self::Text(o) => o.enqueue(rendered(&event, json, retain)),
-            Self::Tui(tx) => tx
-                .send(tui::sources::Envelope {
-                    order: 0,
-                    message: tui::sources::Message::Event(event),
-                })
-                .map_err(|_| "interface closed".to_owned()),
+            Self::Tui(tx, _) => tui::sources::send_live(tx, tui::sources::Message::Event(event)),
         }
     }
     fn finish(self, cancelled: impl Fn() -> bool) -> Result<(), String> {
         match self {
             Self::Text(o) => o.finish(cancelled),
-            Self::Tui(_) | Self::Closed => Ok(()),
+            Self::Tui(..) | Self::Closed => Ok(()),
         }
     }
 }
@@ -268,15 +263,28 @@ impl Drop for Live {
 }
 impl Live {
     fn now(&self) -> u64 {
-        self.clock
-            .elapsed()
+        self.elapsed_ms(Instant::now())
+    }
+    fn elapsed_ms(&self, now: Instant) -> u64 {
+        now.duration_since(self.clock)
             .as_millis()
             .min(u128::from(qso_graph_dxcluster::values::MAX_INTEGER)) as u64
     }
     fn input(&mut self, bytes: &[u8]) -> Result<(), String> {
+        self.input_at(bytes, Instant::now())
+    }
+    fn input_at(&mut self, bytes: &[u8], received: Instant) -> Result<(), String> {
+        if let Delivery::Tui(tx, origin) = &self.output
+            && !bytes.is_empty()
+        {
+            tui::sources::send_live(
+                tx,
+                tui::sources::Message::Received(received.duration_since(*origin)),
+            )?;
+        }
         let b = self
             .session
-            .input_chunk(self.now(), self.session.attempt, bytes, None)
+            .input_chunk(self.elapsed_ms(received), self.session.attempt, bytes, None)
             .map_err(str::to_owned)?;
         self.batch(b)
     }

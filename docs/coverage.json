@@ -2145,6 +2145,45 @@
       ],
       "vectors": []
     },
+    "QGDXC-TUI-0055": {
+      "tests": [
+        {
+          "file": "crates/qso-graph-dxcluster-cli/src/tui/tests.rs",
+          "name": "source_counts_truncate_at_each_boundary"
+        },
+        {
+          "file": "crates/qso-graph-dxcluster-cli/src/tui/tests.rs",
+          "name": "dashboard_source_counts_fit_and_help_keeps_exact_counts"
+        }
+      ],
+      "vectors": []
+    },
+    "QGDXC-TUI-0056": {
+      "tests": [
+        {
+          "file": "crates/qso-graph-dxcluster-cli/src/tui/tests.rs",
+          "name": "quiet_uses_received_bytes_and_monotonic_time"
+        }
+      ],
+      "vectors": []
+    },
+    "QGDXC-TUI-0057": {
+      "tests": [
+        {
+          "file": "crates/qso-graph-dxcluster-cli/src/tui/tests.rs",
+          "name": "live_node_silence_closes_transport_and_schedules_retry"
+        },
+        {
+          "file": "crates/qso-graph-dxcluster-cli/src/tui/tests.rs",
+          "name": "sources_option_rules_and_chosen_sources_run_as_nodes"
+        },
+        {
+          "file": "crates/qso-graph-dxcluster-cli/src/recording.rs",
+          "name": "replay_has_no_silence_timer_across_long_recorded_gap"
+        }
+      ],
+      "vectors": []
+    },
     "QGDXC-TUI-0060": {
       "tests": [
         {

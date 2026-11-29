@@ -62,8 +62,10 @@ qg-dxc tui --replay session.ndjson --replay second-session.ndjson
 ```
 
 For operators watching several feeds, `qg-dxc tui` combines up to eight sources
-in a newest-first spot list with a status line for each source. Display filters
-select bands, modes, callsigns, and human or skimmer spots. Retention defaults
+in a newest-first spot list with a status line for each source. A live cluster
+source shows as quiet after two minutes without bytes and reconnects after
+15 minutes without application data (`QGDXC-TUI-0056`, `QGDXC-TUI-0057`).
+Display filters select bands, modes, callsigns, and human or skimmer spots. Retention defaults
 to 100 human and 100 skimmer spots; `--keep-human N` and `--keep-skimmer N`
 set each cap independently (10–10,000 each), so a skimmer flood keeps human
 spots intact (`QGDXC-TUI-0012`). Press `l` to edit both caps while the TUI runs.

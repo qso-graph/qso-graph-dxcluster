@@ -18,6 +18,7 @@ use std::{
 pub const CAPACITY: usize = 1024;
 pub enum Message {
     Event(Event),
+    Received(Duration),
     PotaStatus(pota::Status),
     Complete,
     Error(String),
@@ -25,6 +26,10 @@ pub enum Message {
 pub struct Envelope {
     pub order: u64,
     pub message: Message,
+}
+pub(crate) fn send_live(tx: &SyncSender<Envelope>, message: Message) -> Result<(), String> {
+    tx.send(Envelope { order: 0, message })
+        .map_err(|_| "interface closed".to_owned())
 }
 struct SourceQueue {
     rx: Option<Receiver<Envelope>>,
@@ -133,7 +138,7 @@ impl Workers {
                     // Delivery uses the same bounded source queue directly. No
                     // forwarding queue can hide an unbounded event backlog.
                     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                        run_live(config, None, false, stop, Delivery::Tui(tx.clone()))
+                        run_live(config, None, false, stop, Delivery::Tui(tx.clone(), origin))
                     }))
                     .unwrap_or_else(|_| Err("source panic".into()));
                     if let Err(error) = result {
@@ -176,6 +181,7 @@ impl Workers {
             }
             match message {
                 Message::Event(event) => model.receive(source, event, origin.elapsed()),
+                Message::Received(at) => model.sources[source].last_received = Some(at),
                 Message::PotaStatus(update) => model.sources[source].apply_pota(update),
                 Message::Error(error) => {
                     model.sources[source].diagnostic = format!("ERROR {error}")
@@ -298,7 +304,12 @@ impl<R: BufRead> Schedule<R> {
             }
             // Observer notes are recording metadata (the first one names the
             // recorded operator), not session status, so they are not shown.
-            let (_, _, events) = source.pending.take().unwrap();
+            let (_, record, events) = source.pending.take().unwrap();
+            if record["dir"] == "in" && record["b64"].as_str().is_some_and(|s| !s.is_empty()) {
+                source
+                    .output
+                    .push_back(Message::Received(Duration::from_secs_f64(source.time)));
+            }
             source.output.extend(events.into_iter().map(Message::Event));
             if source.output.is_empty() {
                 Self::advance(source);

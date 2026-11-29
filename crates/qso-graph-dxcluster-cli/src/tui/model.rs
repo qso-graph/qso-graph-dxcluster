@@ -503,6 +503,8 @@ pub struct Spot {
     pub band: &'static str,
     pub mode: String,
 }
+pub(super) const SILENCE_TIMEOUT_DETAIL: &str = "no data for 15 min";
+
 pub struct Status {
     pub retry_at: Option<Duration>,
     pub label: String,
@@ -511,6 +513,8 @@ pub struct Status {
     pub server: String,
     pub count: u64,
     pub last: Option<Duration>,
+    pub last_received: Option<Duration>,
+    pub silence_timeout: bool,
     pub hidden: bool,
     pub complete: bool,
     pub diagnostic: String,
@@ -543,13 +547,33 @@ impl Status {
             .filter(|&at| self.server != "pota" || at > now)
     }
 
+    pub(super) fn quiet_minutes(&self, now: Duration) -> Option<u64> {
+        // QGDXC-TUI-0056
+        if self.state != "ready" || self.complete || !self.diagnostic.is_empty() {
+            return None;
+        }
+        let seconds = now.saturating_sub(self.last_received?).as_secs();
+        (seconds >= 120).then_some(seconds / 60)
+    }
+
+    pub(super) fn quiet_detail(&self, now: Duration) -> Option<String> {
+        self.quiet_minutes(now)
+            .map(|minutes| format!("nothing received for {minutes} min"))
+    }
+
     pub fn line(&self, now: Duration) -> String {
         let wait = (self.server == "pota")
             .then(|| self.retry_deadline(now))
             .flatten()
             .map(|at| format!("retry {}s", (at - now).as_millis().div_ceil(1_000)));
+        let liveness = if self.silence_timeout {
+            format!(" ({SILENCE_TIMEOUT_DETAIL})")
+        } else {
+            self.quiet_detail(now)
+                .map_or_else(String::new, |detail| format!(" ({detail})"))
+        };
         format!(
-            "{} {} {} {} spots:{}{}{}{} {}{}",
+            "{} {} {} {} spots:{}{}{}{} {}{}{liveness}",
             self.label,
             wait.as_deref().unwrap_or(&self.state),
             self.reason,
@@ -712,6 +736,8 @@ impl Model {
                     server: "unknown".into(),
                     count: 0,
                     last: None,
+                    last_received: None,
+                    silence_timeout: false,
                     hidden: false,
                     complete: false,
                     diagnostic: String::new(),
@@ -766,6 +792,15 @@ impl Model {
             status.server = event.server_type.name().into();
             status.state = event.get("state").unwrap_or_default().into();
             status.reason = event.get("reason").unwrap_or_default().into();
+            if status.state == "connecting" {
+                status.last_received = None;
+            }
+            // Keep the disconnect cause visible after the engine schedules a retry.
+            status.silence_timeout = match status.reason.as_str() {
+                "silence_timeout" => true,
+                "retry_scheduled" | "retry_exhausted" => status.silence_timeout,
+                _ => false,
+            };
         } else if event.kind == "wwv" || event.kind == "wcy" {
             self.solar = Some(Solar::from_event(&event, source, now));
         } else if event.kind == "spot" {

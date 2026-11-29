@@ -3,7 +3,8 @@ use super::{
     astro::Station,
     beacons,
     model::{
-        CHART_BANDS, Editor, Model, Spot, SpotsView, clip, frequency, frequency_text, sanitize,
+        CHART_BANDS, Editor, Model, SILENCE_TIMEOUT_DETAIL, Spot, SpotsView, Status, clip,
+        frequency, frequency_text, sanitize,
     },
     theme::{Appearance, Role},
 };
@@ -270,11 +271,11 @@ fn sides(frame: &mut Frame<'_>, x: u16, y: u16, width: u16, a: Appearance) {
 fn panel_rows(sources: usize) -> u16 {
     (sources as u16 * 2).max(BAND_CHART_ROWS)
 }
-pub fn list_rows(width: u16, height: u16, sources: usize) -> u16 {
+pub fn list_rows(width: u16, height: u16, model: &Model, now: Duration) -> u16 {
     height.saturating_sub(if width >= 100 {
-        panel_rows(sources) + 7
+        panel_rows(model.sources.len()) + 7
     } else {
-        6
+        6 + compact_details(model, now).count() as u16
     })
 }
 fn band_role(band: &str) -> Role {
@@ -334,7 +335,7 @@ fn history(model: &Model, now: Duration, source: Option<usize>, n: usize) -> Vec
     }
     bins
 }
-fn state(source: &super::model::Status, now: Duration) -> (char, Role, String) {
+fn state(source: &Status, now: Duration) -> (char, Role, String) {
     if source.hidden {
         return ('○', Role::Dim, "off".into());
     }
@@ -351,6 +352,9 @@ fn state(source: &super::model::Status, now: Duration) -> (char, Role, String) {
             ),
         );
     }
+    if let Some(minutes) = source.quiet_minutes(now) {
+        return ('◐', Role::Warning, format!("quiet {minutes}m"));
+    }
     match source.state.as_str() {
         "ready" => ('●', Role::Good, "ready".into()),
         "connecting" | "await_login" | "await_identity" | "setup" | "negotiating"
@@ -358,7 +362,7 @@ fn state(source: &super::model::Status, now: Duration) -> (char, Role, String) {
         _ => ('○', Role::Bad, source.state.clone()),
     }
 }
-fn source_detail(source: &super::model::Status, now: Duration) -> Option<String> {
+fn source_detail(source: &Status, now: Duration) -> Option<String> {
     if !source.diagnostic.is_empty() {
         return Some(format!("error: {}", source.diagnostic));
     }
@@ -373,7 +377,11 @@ fn source_detail(source: &super::model::Status, now: Duration) -> Option<String>
         )
     } else {
         match source.state.as_str() {
-            "ready" => return skipped.map(|n| format!("skipped: {n}")),
+            "ready" => {
+                return source
+                    .quiet_detail(now)
+                    .or_else(|| skipped.map(|n| format!("skipped: {n}")));
+            }
             "failed" if source.server == "pota" => "request failed",
             "" | "connecting" => "connecting",
             "await_login" => "waiting for login",
@@ -389,9 +397,11 @@ fn source_detail(source: &super::model::Status, now: Duration) -> Option<String>
         .into()
     };
     let reason = match source.reason.as_str() {
+        "retry_scheduled" if source.silence_timeout => SILENCE_TIMEOUT_DETAIL.into(),
         "" | "retry_scheduled" | "connected" => String::new(),
         "eof" => "connection closed".into(),
         "retry_exhausted" => "retries exhausted".into(),
+        "silence_timeout" => SILENCE_TIMEOUT_DETAIL.into(),
         other => other.replace('_', " "),
     };
     let mut detail = if reason.is_empty() || message == reason {
@@ -402,7 +412,36 @@ fn source_detail(source: &super::model::Status, now: Duration) -> Option<String>
     if let Some(n) = skipped {
         detail.push_str(&format!(", skipped: {n}"));
     }
+    if source.silence_timeout && source.reason == "retry_exhausted" {
+        detail.push_str(&format!(", {SILENCE_TIMEOUT_DETAIL}"));
+    }
     Some(detail)
+}
+fn compact_details(model: &Model, now: Duration) -> impl Iterator<Item = (usize, &Status)> {
+    model
+        .sources
+        .iter()
+        .enumerate()
+        .filter(move |(_, source)| source.silence_timeout || source.quiet_minutes(now).is_some())
+}
+fn source_detail_row(
+    frame: &mut Frame<'_>,
+    y: u16,
+    width: u16,
+    index: usize,
+    detail: &str,
+    a: Appearance,
+) {
+    let mut row = Row::new(frame, 2, y, width - 3);
+    row.ui(SUP[index], a.style(Role::Dim));
+    row.ui(" ", a.style(Role::Dim));
+    row.safe(
+        detail,
+        (width - 6) as usize,
+        false,
+        a.style(Role::Dim),
+        false,
+    );
 }
 fn comma(value: u64) -> String {
     let text = value.to_string();
@@ -415,6 +454,18 @@ fn comma(value: u64) -> String {
             out.push(c);
             out
         })
+}
+pub(super) fn source_count(count: u64) -> String {
+    // QGDXC-TUI-0055: switch units when the next whole-unit value needs seven cells.
+    match count {
+        0..=99_999 => comma(count),
+        100_000..=999_999 => format!("{}k", count / 1_000),
+        1_000_000..=9_999_999 => format!("{}.{}M", count / 1_000_000, count / 100_000 % 10),
+        10_000_000..=99_999_999_999 => format!("{}M", count / 1_000_000),
+        100_000_000_000..=99_999_999_999_999 => format!("{}G", count / 1_000_000_000),
+        100_000_000_000_000..=99_999_999_999_999_999 => format!("{}T", count / 1_000_000_000_000),
+        _ => format!("{}P", count / 1_000_000_000_000_000),
+    }
 }
 // Gregorian conversion from days since the Unix epoch; UTC uses no local zone.
 pub(super) fn utc_parts(seconds: u64) -> (i64, i64, i64) {
@@ -567,14 +618,11 @@ fn dashboard(frame: &mut Frame<'_>, m: &Model, now: Duration) -> bool {
                 };
                 row.safe(profile, 11, false, a.style(Role::Dim), true);
                 row.safe(&state, 9, false, a.style(role), true);
-                row.safe(&comma(source.count), 6, true, a.style(text), true);
+                row.safe(&source_count(source.count), 6, true, a.style(text), true);
                 row.ui("  ", a.style(Role::Text));
                 spark(&mut row, &history(m, now, Some(i), 8), a, source.hidden);
             } else if let Some((i, detail)) = details.get(r as usize - m.sources.len()) {
-                let mut row = Row::new(frame, 2, y, lw - 3);
-                row.ui(SUP[*i], a.style(Role::Dim));
-                row.ui(" ", a.style(Role::Dim));
-                row.safe(detail, (lw - 6) as usize, false, a.style(Role::Dim), false);
+                source_detail_row(frame, y, lw, *i, detail, a);
             }
             if r < BAND_CHART_ROWS {
                 let cell = (rw - 3) / 11;
@@ -635,27 +683,49 @@ fn dashboard(frame: &mut Frame<'_>, m: &Model, now: Duration) -> bool {
         rows + 3
     } else {
         let mut row = Row::new(frame, 1, 1, w - 2);
+        let width = ((w - 2) as usize / m.sources.len().max(1)).saturating_sub(3);
         for (i, source) in m.sources.iter().enumerate() {
             let (dot, role, state) = state(source, now);
             row.ui(SUP[i], a.style(Role::Accent));
             row.ui(&dot.to_string(), a.style(role));
             row.ui(" ", a.style(Role::Text));
-            // Allocate each source a bounded share, including eight-source screens.
-            let width = ((w - 2) as usize / m.sources.len()).saturating_sub(4);
             let name = source.label.split('.').next().unwrap_or(&source.label);
-            let value = format!(
-                "{name} {}{}",
-                if state == "ready" {
-                    comma(source.count)
+            let text = a.style(Role::Text);
+            if state == "ready" || state.starts_with("quiet ") {
+                let (summary, style) = if state == "ready" {
+                    (source_count(source.count), text)
                 } else {
-                    state
-                },
-                if source.complete { " COMPLETE" } else { "" }
-            );
-            row.safe(&value, width, false, a.style(Role::Text), true);
-            row.ui(" ", a.style(Role::Text));
+                    (state, a.style(role))
+                };
+                // Reserve space for the summary before clipping the label.
+                let label_width = name.len().min(width.saturating_sub(summary.len() + 1));
+                let mut room = width;
+                if label_width > 0 {
+                    row.safe(name, label_width, false, text, true);
+                    row.ui(" ", text);
+                    room -= label_width + 1;
+                }
+                row.safe(&summary, room, false, style, true);
+            } else {
+                let suffix = if source.complete { " COMPLETE" } else { "" };
+                row.safe(
+                    &format!("{name} {state}{suffix}"),
+                    width - 1,
+                    false,
+                    text,
+                    true,
+                );
+                row.ui(" ", text);
+            }
         }
-        2
+        let mut y = 2;
+        for (i, source) in compact_details(m, now) {
+            if let Some(detail) = source_detail(source, now) {
+                source_detail_row(frame, y, w, i, &detail, a);
+                y += 1;
+            }
+        }
+        y
     };
     let hidden = m.sources.iter().filter(|s| s.hidden).count();
     let summary = m.filters.summary();
@@ -730,10 +800,7 @@ fn dashboard(frame: &mut Frame<'_>, m: &Model, now: Duration) -> bool {
     for (i, spot) in matching
         .iter()
         .skip(m.offset(&matching))
-        .take(
-            list_rows(w, area.height, m.sources.len()).saturating_sub(u16::from(m.paused && active))
-                as usize,
-        )
+        .take(bottom.saturating_sub(title_y + 2 + u16::from(m.paused && active)) as usize)
         .enumerate()
     {
         spot_row(frame, title_y + 2 + i as u16, w, wide, spot, m, now);

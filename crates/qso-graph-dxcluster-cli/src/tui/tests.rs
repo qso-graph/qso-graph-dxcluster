@@ -28,9 +28,7 @@ fn spot(call: &str, hz: i64, comment: &str) -> ClusterEvent {
     event
 }
 fn grid(model: &Model, width: u16, height: u16) -> Buffer {
-    let mut terminal = Terminal::new(TestBackend::new(width, height)).unwrap();
-    present(&mut terminal, model, Duration::from_secs(10)).unwrap();
-    terminal.backend().buffer().clone()
+    grid_at(model, width, height, Duration::from_secs(10))
 }
 fn text(buffer: &Buffer, y: u16) -> String {
     (0..buffer.area.width)
@@ -1131,7 +1129,8 @@ fn replay_pacing_ties_continuations_completion_and_isolated_errors() {
 fn bounded_source_send_blocks_and_unrelated_session_progresses() {
     // QGDXC-TUI-0002 QGDXC-TUI-0052 QGDXC-TUI-0053
     let (tx, rx) = mpsc::sync_channel(CAPACITY);
-    let mut delivery = Delivery::Tui(tx);
+    let origin = Instant::now();
+    let mut delivery = Delivery::Tui(tx, origin);
     for _ in 0..CAPACITY {
         delivery
             .enqueue(spot("Q1ABC", 1, ""), false, false)
@@ -1162,7 +1161,7 @@ fn bounded_source_send_blocks_and_unrelated_session_progresses() {
         recorder: None,
         clock: Instant::now(),
         json: false,
-        output: Delivery::Tui(other_tx),
+        output: Delivery::Tui(other_tx, origin),
         receiver: None,
         closing: None,
         deferred_connect: false,
@@ -1170,6 +1169,10 @@ fn bounded_source_send_blocks_and_unrelated_session_progresses() {
     };
     live.input(b"DX de Q9XYZ: 14074 Q3ABC CW 1832Z\r\n")
         .unwrap();
+    assert!(matches!(
+        other_rx.try_recv().unwrap().message,
+        Message::Received(_)
+    ));
     assert!(matches!(other_rx.try_recv().unwrap().message,Message::Event(e) if e.kind=="spot"));
     live.input(b"Password:").unwrap();
     assert_eq!(live.session.state, State::Blocked);
@@ -1699,8 +1702,229 @@ fn activity_retry_highlight_and_optional_fields_use_typed_data() {
     for (w, h) in [(100, 24), (120, 36), (80, 24)] {
         let b = grid(&eight, w, h);
         assert!(text(&b, h - 2).contains("0 human · 0 skimmer"));
-        assert!(render::list_rows(w, h, 8) > 0);
+        assert!(render::list_rows(w, h, &eight, Duration::from_secs(10)) > 0);
     }
+}
+
+#[test]
+fn source_counts_truncate_at_each_boundary() {
+    // QGDXC-TUI-0055
+    for (count, expected) in [
+        (0, "0"),
+        (5_396, "5,396"),
+        (99_999, "99,999"),
+        (100_000, "100k"),
+        (164_099, "164k"),
+        (999_999, "999k"),
+        (1_000_000, "1.0M"),
+        (7_755_000, "7.7M"),
+        (9_999_999, "9.9M"),
+        (10_000_000, "10M"),
+        (12_999_999, "12M"),
+        (99_999_999_999, "99999M"),
+        (100_000_000_000, "100G"),
+        (99_999_999_999_999, "99999G"),
+        (100_000_000_000_000, "100T"),
+        (99_999_999_999_999_999, "99999T"),
+        (100_000_000_000_000_000, "100P"),
+        (u64::MAX, "18446P"),
+    ] {
+        let text = render::source_count(count);
+        assert_eq!(text, expected, "{count}");
+        assert!(text.len() <= 6, "{text}");
+    }
+}
+
+#[test]
+fn dashboard_source_counts_fit_and_help_keeps_exact_counts() {
+    // QGDXC-TUI-0055 QGDXC-TUI-0060
+    let counts = [
+        (99_999, "99,999"),
+        (100_000, "100k"),
+        (999_999, "999k"),
+        (1_000_000, "1.0M"),
+        (7_755_000, "7.7M"),
+        (9_999_999, "9.9M"),
+        (10_000_000, "10M"),
+        (u64::MAX, "18446P"),
+    ];
+    let mut model = Model::new(
+        args(&[
+            "one", "two", "three", "four", "five", "six", "seven", "eight",
+        ]),
+        DEFAULT_KEEP,
+        DEFAULT_KEEP,
+    );
+    for (source, (count, _)) in model.sources.iter_mut().zip(counts) {
+        source.state = "ready".into();
+        source.count = count;
+    }
+    for width in [80, 100, 120, 150] {
+        let buffer = grid(&model, width, 24);
+        for (i, (_, expected)) in counts.iter().enumerate() {
+            let (x, y, room) = if width == 80 {
+                (1 + i * 9, 1, 9)
+            } else {
+                (1, 2 + i as u16, usize::from(width / 2 - 2))
+            };
+            let row: String = text(&buffer, y).chars().skip(x).take(room).collect();
+            assert!(row.contains(expected), "{width} columns: {row:?}");
+        }
+    }
+    key(&mut model, KeyCode::Char('?'));
+    for width in [80, 150] {
+        let help = grid(&model, width, 24);
+        for (i, (count, _)) in counts.iter().enumerate() {
+            assert!(text(&help, 10 + i as u16).contains(&format!("spots:{count} ")));
+        }
+    }
+}
+
+fn rbn_login_admitted(config: Config) -> Session {
+    let mut session = Session::new(config).unwrap();
+    let start = session.start(0).unwrap();
+    assert!(matches!(
+        start.actions[0],
+        crate::Action::Connect { attempt: 1 }
+    ));
+    session.connected(0, 1).unwrap();
+    let login = session.input_chunk(0, 1, b"login:", None).unwrap();
+    assert!(login.actions.iter().any(|action| matches!(action,
+        crate::Action::Output { bytes, attempt: 1 } if bytes == b"Q1ABC\r\n"
+    )));
+    session.output_admitted(0, 1).unwrap();
+    session
+}
+
+const RBN_READY: &[u8] = b"Q1ABC de RELAY 1-Nov-2026 18:32Z >";
+
+#[test]
+fn quiet_uses_received_bytes_and_monotonic_time() {
+    // QGDXC-TUI-0056 QGDXC-TUI-0060
+    let config = Config::new("example.invalid".into(), 7300, "Q1ABC".into(), Profile::Rbn);
+    let mut model = Model::new(args(&["rbn"]), DEFAULT_KEEP, DEFAULT_KEEP);
+    model.appearance = theme::Appearance {
+        theme: theme::Theme::Color,
+        depth: theme::Depth::TrueColor,
+    };
+    let origin = Instant::now();
+    let stop = Arc::new(AtomicBool::new(false));
+    let mut workers = Workers::new(stop.clone());
+    let mut live = Live {
+        session: rbn_login_admitted(config),
+        socket: None,
+        recorder: None,
+        clock: origin,
+        json: false,
+        output: Delivery::Tui(workers.add_queue(), origin),
+        receiver: None,
+        closing: None,
+        deferred_connect: false,
+        stop,
+    };
+    live.input_at(RBN_READY, origin).unwrap();
+    workers.drain(&mut model, origin);
+    assert_eq!(model.sources[0].state, "ready");
+    for (seconds, minutes) in [(119, None), (120, Some(2)), (480, Some(8))] {
+        let now = Duration::from_secs(seconds);
+        assert_eq!(model.sources[0].quiet_minutes(now), minutes);
+        for (width, y) in [(80, 1), (100, 2)] {
+            let screen = grid_at(&model, width, 24, now);
+            if let Some(minutes) = minutes {
+                let label = format!("quiet {minutes}m");
+                let warning = model.appearance.color(theme::Role::Warning);
+                assert_eq!(screen[(find(&screen, y, "◐"), y)].fg, warning);
+                assert_eq!(screen[(find(&screen, y, &label), y)].fg, warning);
+                assert!(
+                    text(&screen, y + 1).contains(&format!("¹ nothing received for {minutes} min"))
+                );
+            } else {
+                assert!(text(&screen, y).contains("●"));
+                assert!(!text(&screen, y + 1).contains("nothing received"));
+            }
+        }
+    }
+    let now = Duration::from_secs(480);
+    // One byte of a Telnet command has no corresponding content event.
+    live.input_at(b"\xff", origin + now).unwrap();
+    workers.drain(&mut model, origin);
+    assert_eq!(model.sources[0].last_received, Some(now));
+    assert_eq!(model.sources[0].last, None);
+    let screen = grid_at(&model, 100, 24, now);
+    assert!(text(&screen, 2).contains("●"));
+    assert!(text(&screen, 2).contains("ready"));
+    assert!(!text(&screen, 3).contains("nothing received"));
+}
+
+#[test]
+fn live_node_silence_closes_transport_and_schedules_retry() {
+    // QGDXC-TUI-0057 QGDXC-SES-0008 QGDXC-SES-0010
+    let options = Options::parse(&args(&[
+        "--call",
+        "Q1ABC",
+        "--node",
+        "rbn.example.invalid:7300/rbn",
+        "--node",
+        "dx.example.invalid:7300/arcluster",
+    ]))
+    .unwrap();
+    let [Source::Node(rbn), Source::Node(cluster)] = options.sources.as_slice() else {
+        panic!("expected two live nodes");
+    };
+    assert_eq!(cluster.silence_ms, Some(900_000));
+
+    let mut session = rbn_login_admitted(rbn.clone());
+    let mut model = Model::new(args(&["rbn"]), DEFAULT_KEEP, DEFAULT_KEEP);
+    let ready = session.input_chunk(0, 1, RBN_READY, None).unwrap();
+    for event in ready.events {
+        model.receive(0, event, Duration::ZERO);
+    }
+    assert_eq!(session.state, State::Ready);
+    session.fire(crate::Timer::StableReady, 600_000).unwrap();
+    assert_eq!(session.next_timer(), Some((900_000, crate::Timer::Silence)));
+    assert!(session.fire(crate::Timer::Silence, 899_999).is_err());
+    assert_eq!(session.state, State::Ready);
+
+    let expiry = session.fire(crate::Timer::Silence, 900_000).unwrap();
+    assert!(
+        expiry
+            .actions
+            .iter()
+            .any(|action| matches!(action, crate::Action::Close { attempt: 1 }))
+    );
+    assert!(
+        expiry
+            .actions
+            .iter()
+            .any(|action| matches!(action, crate::Action::RetryJitter { maximum_ms: 1000 }))
+    );
+    let now = Duration::from_secs(900);
+    for event in expiry.events {
+        model.receive(0, event, now);
+    }
+    assert_eq!(model.sources[0].state, "disconnected");
+    assert_eq!(model.sources[0].reason, "silence_timeout");
+    for event in session.retry_jitter(900_000, 0).unwrap().events {
+        model.receive(0, event, now);
+    }
+    assert_eq!(session.state, State::Backoff);
+    assert_eq!(session.next_timer(), Some((905_000, crate::Timer::Retry)));
+    assert_eq!(model.sources[0].reason, "retry_scheduled");
+    for (width, y) in [(80, 2), (100, 3)] {
+        let screen = grid_at(&model, width, 24, now);
+        assert!(text(&screen, y).contains("¹ retrying in 5s: no data for 15 min"));
+    }
+    let retry = session.fire(crate::Timer::Retry, 905_000).unwrap();
+    assert!(
+        retry
+            .actions
+            .iter()
+            .any(|action| matches!(action, crate::Action::Connect { attempt: 2 }))
+    );
+    for event in retry.events {
+        model.receive(0, event, Duration::from_secs(905));
+    }
+    assert!(!model.sources[0].silence_timeout);
 }
 
 #[test]
@@ -2046,7 +2270,7 @@ const SAVED: &str = r#"{"version":1,"call":"Q1ABC","sources":[
 ]}"#;
 #[test]
 fn sources_option_rules_and_chosen_sources_run_as_nodes() {
-    // QGDXC-TUI-0006 QGDXC-TUI-0008
+    // QGDXC-TUI-0006 QGDXC-TUI-0008 QGDXC-TUI-0057
     let path = sources_file("options", SAVED);
     let file = path.to_str().unwrap();
     let mut options = Options::parse(&args(&["--sources", file, "--keep-human", "50"])).unwrap();
@@ -2059,12 +2283,15 @@ fn sources_option_rules_and_chosen_sources_run_as_nodes() {
         .sources
         .iter()
         .map(|s| match s {
-            Source::Node(c) => (
-                c.host.clone(),
-                c.call.clone(),
-                c.profile,
-                c.retain_third_party_data,
-            ),
+            Source::Node(c) => {
+                assert_eq!(c.silence_ms, Some(900_000));
+                (
+                    c.host.clone(),
+                    c.call.clone(),
+                    c.profile,
+                    c.retain_third_party_data,
+                )
+            }
             Source::Replay(_) => panic!("replay"),
             Source::Pota => panic!("POTA"),
         })
