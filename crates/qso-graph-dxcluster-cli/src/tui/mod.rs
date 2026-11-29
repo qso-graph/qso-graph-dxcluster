@@ -260,7 +260,7 @@ pub fn run(args: &[String]) -> Result<u8, String> {
             let flux_chart_drawn = if redraw.due(now) {
                 let size = terminal.size()?;
                 model.page =
-                    render::list_rows(size.width, size.height, model.sources.len()).max(1) as usize;
+                    render::list_rows(size.width, size.height, &model, now).max(1) as usize;
                 present(&mut terminal, &model, now)?
             } else {
                 false

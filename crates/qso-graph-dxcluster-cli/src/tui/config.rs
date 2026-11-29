@@ -11,6 +11,13 @@ pub enum Source {
     Pota,
     Replay(String),
 }
+impl Source {
+    fn node(mut config: Config) -> Self {
+        // QGDXC-TUI-0057
+        config.silence_ms = Some(900_000);
+        Self::Node(config)
+    }
+}
 pub struct Options {
     pub theme: Theme,
     pub space_weather: bool,
@@ -126,7 +133,7 @@ impl Options {
                     return Err(error("duplicate endpoint"));
                 }
                 bases.push(host);
-                sources.push(Source::Node(config));
+                sources.push(Source::node(config));
             }
         } else {
             if call.is_some() {
@@ -180,7 +187,7 @@ impl Options {
             .collect();
         self.sources = entries
             .iter()
-            .map(|e| e.config.clone().map_or(Source::Pota, Source::Node))
+            .map(|e| e.config.clone().map_or(Source::Pota, Source::node))
             .collect();
         self.labels = source_labels(
             &entries.iter().map(|e| e.name.clone()).collect::<Vec<_>>(),
