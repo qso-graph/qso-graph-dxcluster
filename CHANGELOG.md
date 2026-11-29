@@ -1,6 +1,18 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Changelog
 
+## [0.7.1]
+
+### Bug Fixes
+
+- tui: long counts fit, and a silent source says so and reconnects (#45, #46)
+- tui: blank rows around the band outlook
+
+### Documentation
+
+- spec: counts fit six columns, quiet sources, and a silence timeout for live sessions
+- readme: intro covers POTA, map, beacons, space weather and sun and moon
+
 ## [0.7.0]
 
 ### Features
