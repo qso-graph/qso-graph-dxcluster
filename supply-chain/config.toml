@@ -96,22 +96,22 @@ criteria = "safe-to-deploy"
 notes = "SPDX-License-Identifier: GPL-3.0-or-later. Not audited yet: exact-version review backlog for Rust-only JSON serialization or OS signal handling. No completed audit is claimed; see docs/DEPENDENCIES.md."
 
 [[exemptions.serde]]
-version = "1.0.229"
+version = "1.0.230"
 criteria = "safe-to-deploy"
 notes = "SPDX-License-Identifier: GPL-3.0-or-later. Not audited yet: exact-version review backlog for Rust-only JSON serialization or OS signal handling. No completed audit is claimed; see docs/DEPENDENCIES.md."
 
 [[exemptions.serde_core]]
-version = "1.0.229"
+version = "1.0.230"
 criteria = "safe-to-deploy"
 notes = "SPDX-License-Identifier: GPL-3.0-or-later. Not audited yet: exact-version review backlog for Rust-only JSON serialization or OS signal handling. No completed audit is claimed; see docs/DEPENDENCIES.md."
 
 [[exemptions.serde_derive]]
-version = "1.0.229"
+version = "1.0.230"
 criteria = "safe-to-deploy"
 notes = "SPDX-License-Identifier: GPL-3.0-or-later. Not audited yet: exact-version review backlog for Rust-only JSON serialization or OS signal handling. No completed audit is claimed; see docs/DEPENDENCIES.md."
 
 [[exemptions.serde_json]]
-version = "1.0.145"
+version = "1.0.157"
 criteria = "safe-to-deploy"
 notes = "SPDX-License-Identifier: GPL-3.0-or-later. Not audited yet: exact-version review backlog for Rust-only JSON serialization or OS signal handling. No completed audit is claimed; see docs/DEPENDENCIES.md."
 
@@ -649,3 +649,8 @@ notes = "Not audited yet (D4): Not built: Microsoft's Windows bindings at the ve
 version = "0.52.6"
 criteria = "safe-to-deploy"
 notes = "Not audited yet (D4): Not built: Microsoft's Windows bindings at the version only ring's (unbuilt) dependency names; appears only in cargo-vet's all-features graph."
+
+[[exemptions.zmij]]
+version = "1.0.23"
+criteria = "safe-to-deploy"
+notes = "SPDX-License-Identifier: GPL-3.0-or-later. Not audited yet: exact-version review backlog for Rust-only JSON serialization or OS signal handling. No completed audit is claimed; see docs/DEPENDENCIES.md."

@@ -53,10 +53,10 @@ call platform system libraries.
 | quote | 1.0.47 | JSON value support and optional derive/build-time support in resolved graph | Exact-version exemption; not audited yet |
 | r-efi | 6.0.0 | Target-specific UEFI bindings for getrandom | Exact-version exemption; not audited yet |
 | ryu | 1.0.23 | JSON numeric formatting and bounded input scanning | Exact-version exemption; not audited yet |
-| serde | 1.0.229 | JSON value support and optional derive/build-time support in resolved graph | Exact-version exemption; not audited yet |
-| serde_core | 1.0.229 | JSON value support; sources-file reader without derive (CLI) | Exact-version exemption; not audited yet |
-| serde_derive | 1.0.229 | JSON value support and optional derive/build-time support in resolved graph | Exact-version exemption; not audited yet |
-| serde_json | 1.0.145 | JSON reader/writer for CLI recording and repository vector tooling | Exact-version exemption; not audited yet |
+| serde | 1.0.230 | JSON value support and optional derive/build-time support in resolved graph | Exact-version exemption; not audited yet |
+| serde_core | 1.0.230 | JSON value support; sources-file reader without derive (CLI) | Exact-version exemption; not audited yet |
+| serde_derive | 1.0.230 | JSON value support and optional derive/build-time support in resolved graph | Exact-version exemption; not audited yet |
+| serde_json | 1.0.157 | JSON reader/writer for CLI recording and repository vector tooling | Exact-version exemption; not audited yet |
 | syn | 2.0.119, 3.0.10 | JSON value support and optional derive/build-time support in resolved graph | Exact-version exemption; not audited yet |
 | unicode-ident | 1.0.27 | JSON value support and optional derive/build-time support in resolved graph | Exact-version exemption; not audited yet |
 | windows-link | 0.2.1 | Windows Ctrl-C OS bindings (CLI only) | Exact-version exemption; not audited yet |
@@ -135,6 +135,7 @@ call platform system libraries.
 | winapi | 0.3.9 | Rust-only terminal rendering or platform support (CLI dependency graph) | Exact-version exemption; not audited yet |
 | winapi-i686-pc-windows-gnu | 0.4.0 | Rust-only terminal rendering or platform support (CLI dependency graph) | Exact-version exemption; not audited yet |
 | winapi-x86_64-pc-windows-gnu | 0.4.0 | Rust-only terminal rendering or platform support (CLI dependency graph) | Exact-version exemption; not audited yet |
+| zmij | 1.0.23 | JSON number formatting for serde_json, which needs it from the versions that fix RUSTSEC-2026-0649, -0650 and -0659 | Exact-version exemption; not audited yet |
 
 The excluded fuzz workspace is developer tooling and never enters the shipped
 dependency graph. Its runtime decision is documented in fuzz/README.md.

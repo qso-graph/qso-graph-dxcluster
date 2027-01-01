@@ -307,7 +307,7 @@ fn library_dependencies(metadata: &Value, library_name: &str) -> Result<(), Stri
             development.push(description.clone());
             let allowed = matches!(library_name, "qso-graph-grid" | "qso-graph-astro")
                 && name == "serde_json"
-                && dependency["req"] == "=1.0.145"
+                && dependency["req"] == "=1.0.157"
                 && dependency["features"] == serde_json::json!([])
                 && dependency["uses_default_features"] == true
                 && dependency["source"].as_str()
@@ -328,7 +328,7 @@ fn library_dependencies(metadata: &Value, library_name: &str) -> Result<(), Stri
                             && dependency["features"] == serde_json::json!([])
                     }
                     ("qso-graph-spaceweather" | "qso-graph-pota", "serde_json") => {
-                        dependency["req"] == "=1.0.145"
+                        dependency["req"] == "=1.0.157"
                             && dependency["features"]
                                 == if library_name == "qso-graph-pota" {
                                     serde_json::json!(["raw_value"])
@@ -337,7 +337,7 @@ fn library_dependencies(metadata: &Value, library_name: &str) -> Result<(), Stri
                                 }
                     }
                     ("qso-graph-spaceweather" | "qso-graph-pota", "serde_core") => {
-                        dependency["req"] == "=1.0.229"
+                        dependency["req"] == "=1.0.230"
                             && dependency["uses_default_features"] == false
                             && dependency["features"] == serde_json::json!(["std"])
                     }
