@@ -1021,6 +1021,24 @@ mod tests {
         assert_eq!(replay.engine.state, State::Blocked);
     }
     #[test]
+    fn a_record_that_hides_its_nesting_is_refused() {
+        // QGDXC-REC-0002. serde_json before 1.0.157 overflowed the stack on this record
+        // (RUSTSEC-2026-0650): JSON text inside a string, under serde_json's private name.
+        let name = ["$serde_json", "private", "RawValue"].join(&":".repeat(2));
+        let escape = |c: char| format!("\\u{:04x}", u32::from(c));
+        let mut nested = "1".to_owned();
+        for _ in 0..300 {
+            let text = format!("{}{nested}{}", "[".repeat(120), "]".repeat(120))
+                .replace('\\', &escape('\\'))
+                .replace('"', &escape('"'));
+            nested = format!("{{\"{name}\":\"{text}\"}}");
+        }
+        let record = format!("{{\"t\":0,\"note\":{nested}}}\n");
+        assert!(record.len() < crate::bounded::RECORD_BYTES);
+        let mut rows = Records::new(std::io::Cursor::new(record));
+        assert!(rows.next_record().is_err());
+    }
+    #[test]
     fn recording_boundaries_and_replay() {
         // QGDXC-REC-0001 QGDXC-REC-0002 QGDXC-REC-0003 QGDXC-REC-0004 QGDXC-REC-0005
         assert!(Recorder::new(Vec::new(), false).is_err());

@@ -8,6 +8,6 @@ publish = false
 [dependencies]
 qso-graph-dxcluster-cli = { path = "../crates/qso-graph-dxcluster-cli", version = "=0.7.1" }
 qso-graph-dxcluster = { path = "../crates/qso-graph-dxcluster", version = "=0.7.1" }
-serde_json = "=1.0.145"
+serde_json = "=1.0.157"
 [lints]
 workspace = true
