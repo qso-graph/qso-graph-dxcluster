@@ -1,6 +1,12 @@
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 # Changelog
 
+## [0.7.2]
+
+### Bug Fixes
+
+- a damaged or hostile recording file is refused, instead of crashing the program (RUSTSEC-2026-0650)
+
 ## [0.7.1]
 
 ### Bug Fixes
